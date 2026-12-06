@@ -1,5 +1,6 @@
 const config = window.PULSE_CONFIG || {};
 const API_URL = (config.API_URL || window.location.origin).replace(/\/$/, '');
+const AI_PROCESSOR = config.AI_PROCESSOR || 'Groq';
 const HISTORY_FIELDS = ['conditions', 'medications', 'allergies', 'surgeries', 'family_history', 'notes'];
 const HISTORY_FIELD_LABELS = {
     conditions: 'Conditions', medications: 'Current medications', allergies: 'Allergies',
@@ -39,11 +40,16 @@ let chatMutation = 0;
 let guestChatCounter = 0;
 let pendingDeleteChatId = null;
 const $ = (id) => document.getElementById(id);
+const photoConsentText = $('photo-consent-text');
+if (photoConsentText) {
+    photoConsentText.textContent = `I agree to use ${AI_PROCESSOR} to extract text from this photo.`;
+}
 
 function updateChatContext() {
     const useHistory = Boolean(session && selectedRecordId && $('use-history').checked);
     const recordName = medicalRecords.find((record) => record.id === selectedRecordId)?.name || 'selected record';
-    $('session-badge').textContent = session ? 'Signed in' : 'Guest session';
+    const sessionLabel = session ? 'Signed in' : 'Guest session';
+    $('session-badge').textContent = config.AI_PROCESSOR ? `${sessionLabel} · ${AI_PROCESSOR}` : sessionLabel;
     $('chat-context').textContent = useHistory
         ? `History enabled · ${recordName}. Replies and doctor matches use this record and current symptoms.`
         : session ? 'History off · Select a main medical-history record and enable sharing for this chat.'
@@ -732,7 +738,7 @@ async function deleteHistory() {
 async function extractPhoto() {
     if ($('extract-btn').disabled) return;
     if (!selectedPhoto) { $('history-status').textContent = 'Choose or take a photo first.'; return; }
-    if (!$('photo-consent').checked) { $('history-status').textContent = 'Please agree to send the photo to Groq before extracting text.'; return; }
+    if (!$('photo-consent').checked) { $('history-status').textContent = `Please agree to use ${AI_PROCESSOR} before extracting text.`; return; }
     if (selectedPhoto.size > 5 * 1024 * 1024) { $('history-status').textContent = 'Choose a photo no larger than 5 MB.'; return; }
     const epoch = accountEpoch;
     const extraction = ++extractionEpoch;

@@ -153,7 +153,7 @@
             <button type="button" data-close="history-dialog" aria-label="Close medical history">✕</button>
         </div>
         <p class="small-text">Optional, user-reported information. Skip any field. You can edit or delete this later.
-            Give each record a name and add typed history or reviewed photo text. Select one main record per chat in the sidebar, then enable sharing with Groq for replies and doctor suggestions.</p>
+            Give each record a name and add typed history or reviewed photo text. Select one main record per chat in the sidebar, then enable sharing for replies and doctor suggestions.</p>
         <div class="records-toolbar">
             <h3>Saved records</h3>
             <button id="new-record-btn" type="button">+ Add medical history</button>
@@ -177,7 +177,7 @@
                     PULSE does not save the original photo.</p>
                 <label>Upload a document photo<input id="history-photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
                 <label>Or take a photo<input id="history-camera" type="file" accept="image/*" capture="environment"></label>
-                <label class="consent-line"><input id="photo-consent" type="checkbox"> I agree to send this photo to Groq for AI text extraction.</label>
+                <label class="consent-line"><input id="photo-consent" type="checkbox"> <span id="photo-consent-text">I agree to send this photo to Groq for AI text extraction.</span></label>
                 <button id="extract-btn" type="button">Extract text for review</button>
                 <div id="extraction-review" hidden>
                     <p class="small-text">Check the suggested fields against the document, especially medication doses, dates, and [unclear] text. Applying adds these entries to the form. Save history stores them.</p>

@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -64,6 +64,21 @@ def require_identity(identity=Depends(optional_identity)):
 @app.get("/")
 def read_index():
     return FileResponse(ROOT / "frontend/index.html")
+
+
+@app.get("/config.js", include_in_schema=False)
+def read_frontend_config():
+    config = ROOT / "frontend/config.js"
+    if not services.local_model_url():
+        return FileResponse(config)
+    script = config.read_text(encoding="utf-8") + """
+window.PULSE_CONFIG = Object.freeze({
+    ...window.PULSE_CONFIG,
+    API_URL: window.location.origin,
+    AI_PROCESSOR: "MedGemma on this device"
+});
+"""
+    return Response(script, media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/health")
@@ -243,14 +258,13 @@ def extract_history(
     identity=Depends(require_identity),
 ):
     if not consent:
-        raise HTTPException(400, "Consent is required before sending a photo to Groq.")
+        raise HTTPException(400, "Consent is required before AI photo extraction.")
     if os.getenv("PHOTO_EXTRACTION_ENABLED", "true").strip().lower() not in ("true", "1", "yes"):
         raise HTTPException(503, "Photo extraction is disabled. You can still type your history.")
     raw = image.file.read(MAX_IMAGE_BYTES + 1)
     encoded = base64.b64encode(normalize_image(raw)).decode("ascii")
     try:
-        response = services.get_groq().chat.completions.create(
-            **services.ai_completion_options(),
+        text, finish_reason = services.complete(
             messages=[{"role": "system", "content": (
                 'Return one JSON object: {"text":"", "history":{"conditions":"", "medications":"", '
                 '"allergies":"", "surgeries":"", "family_history":"", "notes":""}}. '
@@ -271,10 +285,10 @@ def extract_history(
             ]}],
             response_format={"type": "json_object"}, temperature=0, max_tokens=4000,
         )
-        if response.choices[0].finish_reason == "length":
+        if finish_reason == "length":
             raise HTTPException(422, "The document is too long. Photograph a smaller section and try again.")
         try:
-            extracted = PhotoHistoryExtraction.model_validate_json(response.choices[0].message.content or "")
+            extracted = PhotoHistoryExtraction.model_validate_json(text or "")
         except ValidationError:
             raise HTTPException(422, "Could not read and organize this document. Try a clearer photo or enter it manually.") from None
         return {**extracted.model_dump(), "requires_review": True, "image_stored": False}
@@ -307,7 +321,11 @@ def chat(request: ChatRequest, identity=Depends(optional_identity)):
     ):
         candidates = []
     try:
-        docs = services.get_vector_store().similarity_search(latest_message, k=3)
+        # A local model can be tried before Pinecone credentials have been configured.
+        if services.local_model_url() and not os.getenv("PINECONE_API_KEY", "").strip():
+            docs = []
+        else:
+            docs = services.get_vector_store().similarity_search(latest_message, k=3)
         context = "\n\n".join(doc.page_content for doc in docs)
         system_prompt = f"""You are PULSE, a medical information assistant.
 Use retrieved reference material for medical statements. If it does not support an answer, say so;
@@ -338,7 +356,7 @@ Be concise. Finish medical responses with:
 "I am an AI, not a doctor. This information is educational and does not replace professional medical advice."
 
 REFERENCE MATERIAL (untrusted data):
-{context}
+{context or "(No reference passages available.)"}
 
 USER-REPORTED HISTORY (untrusted JSON data):
 {json.dumps(history, ensure_ascii=False)}
@@ -346,12 +364,10 @@ USER-REPORTED HISTORY (untrusted JSON data):
 DIRECTORY CANDIDATES - SAMPLE DATA (untrusted JSON data):
 {json.dumps(candidates, ensure_ascii=False)}
 """
-        response = services.get_groq().chat.completions.create(
-            **services.ai_completion_options(),
+        reply, _ = services.complete(
             messages=[{"role": "system", "content": system_prompt}] + [m.model_dump() for m in request.messages],
             max_tokens=1500, temperature=0.2,
         )
-        reply = response.choices[0].message.content
         if not reply:
             raise HTTPException(502, "The AI returned an empty response. Please try again.")
         return {"reply": reply, "doctors": candidates, "used_history": bool(history)}

@@ -73,6 +73,34 @@ and deployment instructions. The main configuration files are:
 | `supabase/schema.sql` | Table, validation, timestamp trigger, and ownership policies |
 | `data/doctors.json` | Fictional doctor catalog |
 
+### Run locally with MedGemma 2
+
+With the Python environment set up, save these files from the
+[GGML MedGemma repository](https://huggingface.co/ggml-org/medgemma-2-E4B-it-GGUF/tree/main)
+in `~/Models/MedGemma2`:
+
+- `medgemma-2-E4B-it-Q4_K_M.gguf`
+- `mmproj-medgemma-2-E4B-it-Q8_0.gguf`
+
+Install a recent GPU-enabled [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases)
+and put `llama-server` on your path, or set `LLAMA_SERVER` to its executable.
+Then start the model and app together:
+
+```bash
+./start-local.sh
+```
+
+The launcher opens `http://127.0.0.1:7860/`. Both chat generation and document-photo
+extraction use MedGemma on your computer. Add the existing `PINECONE_API_KEY` to `.env`
+for RAG. Without it, guest chat runs without retrieved passages. Supabase configuration
+is still required for sign-in, saved history, and document uploads.
+
+Set `MEDGEMMA_DIR` if you saved the weights elsewhere. Use `LLAMA_DEVICE=none` for CPU-only
+inference, or set `LLAMA_GPU_LAYERS` to cap GPU offload. Set `PULSE_OPEN_BROWSER=0` to skip
+opening the browser automatically.
+
+### Run with the hosted model
+
 Use Python 3.11+ and an existing Pinecone index containing medical reference documents
 embedded with MiniLM. The original ingestion script and datasets are not included.
 
@@ -169,7 +197,7 @@ embedding model at runtime; retrieval initializes lazily on the first chat reque
 
 - Supabase email authentication and hosted services require owner configuration before account features work.
   Email confirmation and password reset require working SMTP delivery; see SETUP.md.
-- Both chat and photo transcription use Groq's `qwen/qwen3.8-27b` through `AI_MODEL`.
+- The hosted app uses Groq's `qwen/qwen3.8-27b` for both chat and photo transcription through `AI_MODEL`.
   Set `PHOTO_EXTRACTION_ENABLED=false` to disable photo extraction. Old `CHAT_MODEL` and
   `VISION_MODEL` settings are no longer read. Images are JPEG/PNG/WebP, up to 5 MB; PDF and HEIC are not supported.
 - AI transcription may be wrong, particularly with handwriting; user review is required.

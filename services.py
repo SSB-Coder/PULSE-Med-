@@ -50,6 +50,7 @@ def get_vector_store():
 
 
 DEFAULT_AI_MODEL = "qwen/qwen3.8-27b"
+DEFAULT_LOCAL_AI_MODEL = "medgemma-2-e4b"
 
 
 def ai_completion_options():
@@ -68,6 +69,39 @@ def get_groq():
     if not key:
         raise HTTPException(503, "AI features are not configured yet.")
     return Groq(api_key=key, timeout=45, max_retries=1)
+
+
+def local_model_url():
+    return os.getenv("PULSE_LLAMA_URL", "").strip().rstrip("/")
+
+
+def complete(**request):
+    """Return the final text and finish reason from the configured model."""
+    local_url = local_model_url()
+    if not local_url:
+        response = get_groq().chat.completions.create(**ai_completion_options(), **request)
+        choice = response.choices[0]
+        return choice.message.content, choice.finish_reason
+
+    url = httpx.URL(local_url)
+    if (url.scheme != "http" or url.host not in ("127.0.0.1", "localhost", "::1")
+            or url.path != "/" or url.userinfo or url.query or url.fragment):
+        raise HTTPException(503, "The local model must use a localhost HTTP address.")
+    model = os.getenv("AI_MODEL", DEFAULT_LOCAL_AI_MODEL).strip() or DEFAULT_LOCAL_AI_MODEL
+    api_key = os.getenv("PULSE_LLAMA_KEY", "")
+    try:
+        response = httpx.post(
+            local_url + "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
+            json={"model": model, **request},
+            timeout=httpx.Timeout(180, connect=3),
+            trust_env=False,
+        )
+    except httpx.RequestError:
+        raise HTTPException(503, "The local MedGemma server is unavailable. Restart PULSE and try again.") from None
+    response.raise_for_status()
+    choice = response.json()["choices"][0]
+    return choice["message"].get("content"), choice.get("finish_reason")
 
 
 def owned_row(table, row_id, user_id, token):

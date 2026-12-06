@@ -21,6 +21,7 @@ HEADERS = {"Authorization": "Bearer user-a-token"}
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.delenv("AI_MODEL", raising=False)
+    monkeypatch.delenv("PULSE_LLAMA_URL", raising=False)
     monkeypatch.setenv("PHOTO_EXTRACTION_ENABLED", "true")
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test")
@@ -176,6 +177,43 @@ def test_photo_is_only_transcribed_never_saved(client, monkeypatch, configured_m
     response = client.post("/history/extract", headers=HEADERS, data={"consent": "true"},
                            files={"image": ("report.png", image_bytes(), "image/png")})
     assert response.status_code == 422
+
+
+def test_local_medgemma_uses_loopback_for_chat_and_photos(client, monkeypatch):
+    monkeypatch.setenv("PULSE_LLAMA_URL", "http://127.0.0.1:8081")
+    monkeypatch.setenv("PULSE_LLAMA_KEY", "local-test-key")
+    monkeypatch.delenv("PINECONE_API_KEY", raising=False)
+    endpoint = "http://127.0.0.1:8081/v1/chat/completions"
+    completion = httpx.Request("POST", endpoint)
+    post = Mock(side_effect=[
+        httpx.Response(200, request=completion, json={
+            "choices": [{"message": {"content": "Local response"}, "finish_reason": "stop"}]
+        }),
+        httpx.Response(200, request=completion, json={
+            "choices": [{"message": {"content": '{"text":"Local text","history":{}}'}, "finish_reason": "stop"}]
+        }),
+    ])
+    monkeypatch.setattr(services.httpx, "post", post)
+    monkeypatch.setattr(services, "get_groq", Mock(side_effect=AssertionError("Local requests must not use Groq")))
+    monkeypatch.setattr(services, "get_vector_store", Mock(side_effect=AssertionError("No Pinecone credentials")))
+
+    config = client.get("/config.js")
+    assert "API_URL: window.location.origin" in config.text
+    assert "MedGemma on this device" in config.text
+    chat = client.post("/chat", json={"messages": [{"role": "user", "content": "What is a clinical record?"}]})
+    assert chat.status_code == 200
+    assert chat.json()["reply"] == "Local response"
+    photo = client.post("/history/extract", headers=HEADERS, data={"consent": "true"},
+                        files={"image": ("report.png", image_bytes(), "image/png")})
+    assert photo.status_code == 200
+    assert photo.json()["text"] == "Local text"
+    assert photo.json()["requires_review"] is True
+    assert photo.json()["image_stored"] is False
+    for call in post.call_args_list:
+        assert call.args == (endpoint,)
+        assert call.kwargs["headers"]["Authorization"] == "Bearer local-test-key"
+        assert call.kwargs["json"]["model"] == "medgemma-2-e4b"
+        assert "reasoning_effort" not in call.kwargs["json"]
 
 
 def test_photo_validation_uses_bytes_not_filename(client, monkeypatch):
