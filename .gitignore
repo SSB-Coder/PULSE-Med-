@@ -22,3 +22,8 @@ Thumbs.db
 medic.csv
 convo.csv
 ingest_data.py
+
+output/
+output/diagrams
+output/pdf
+output/submission

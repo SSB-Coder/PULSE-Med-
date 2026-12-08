@@ -810,11 +810,13 @@ function doctorCard(doctor) {
         `${doctor.specialty} · ${doctor.city}`,
         `${doctor.qualifications} · ${doctor.experience_years} years listed experience`,
         `Consultation fee: ₹${doctor.fee_inr} · Languages: ${doctor.languages.join(', ')}`,
+        doctor.phone && `Example phone: ${doctor.phone}`,
+        doctor.email && `Example email: ${doctor.email}`,
         doctor.resume.replace(/^Fictional demonstration profile\.\s*/, '')
             .replace(/Qualifications and experience are invented for this demo\.?$/, '')
             .replace('simulated experience', 'listed experience').trim(),
         doctor.match_reason
-    ].forEach((text) => { const p = document.createElement('p'); p.textContent = text; card.appendChild(p); });
+    ].filter(Boolean).forEach((text) => { const p = document.createElement('p'); p.textContent = text; card.appendChild(p); });
     return card;
 }
 

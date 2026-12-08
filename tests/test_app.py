@@ -212,6 +212,8 @@ def test_doctor_filters_and_fictional_catalog(client):
     matches = response.json()["doctors"]
     assert matches
     assert all(d["fictional"] and d["city"] == "Pune" and d["fee_inr"] <= 1300 for d in matches)
+    assert matches[0]["phone"] == "+91 1111111111"
+    assert matches[0]["email"] == "isha.rao@example.com"
     assert client.get("/doctors", params={"query": "unmatched-topic"}).json()["doctors"] == []
     assert client.get("/doctors", params={"max_fee": -1}).status_code == 422
 
@@ -303,9 +305,15 @@ def test_photo_validation_uses_bytes_not_filename(client, monkeypatch):
 
 def test_frontend_assets_and_cors(client):
     index = client.get("/")
-    assert 'id="chat-language"' in index.text
+    assert index.status_code == 200
+    assert index.headers["cache-control"] == "no-cache"
     assert 'src="app.js?v=chat-language"' in index.text
-    for path in ("/", "/app.js", "/config.js", "/style.css", "/static/app.js"):
+    assert 'id="chat-language"' in index.text
+    script = client.get("/app.js?v=chat-language")
+    assert script.status_code == 200
+    assert script.headers["cache-control"] == "no-cache"
+    assert "Example phone:" in script.text and "Example email:" in script.text
+    for path in ("/app.js", "/config.js", "/style.css", "/static/app.js"):
         assert client.get(path).status_code == 200
     response = client.options("/profile", headers={"Origin": "https://pulse-med.vercel.app", "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "authorization,content-type"})
     assert response.status_code == 200
@@ -337,9 +345,13 @@ def test_chat_proactively_matches_symptoms_and_only_consented_history(client, mo
     response = client.post('/chat', headers=HEADERS, json=payload)
     assert response.status_code == 200
     assert response.json()["doctors"][0]["specialty"] == "Neurology"
+    doctor = response.json()["doctors"][0]
+    assert doctor["email"] == "isha.rao@example.com"
     assert not response.json()["used_history"]
     profile.assert_not_called()
-    assert "hypertension" not in groq.chat.completions.create.call_args.kwargs["messages"][0]["content"]
+    system_prompt = groq.chat.completions.create.call_args.kwargs["messages"][0]["content"]
+    assert "hypertension" not in system_prompt
+    assert doctor["email"] not in system_prompt and doctor["phone"] not in system_prompt
     payload["medical_record_id"] = RECORD_A
     payload["use_history"] = True
     response = client.post('/chat', headers=HEADERS, json=payload)
@@ -465,6 +477,8 @@ def test_conversation_restores_catalog_cards_and_delete_is_owner_scoped(client, 
     doctors = result.json()['conversation']['messages'][0]['doctors']
     assert len(doctors) == 1
     assert doctors[0]['id'] == 'demo-02' and doctors[0]['match_reason'] == 'Current headache'
+    assert doctors[0]['phone'] == '+91 1111111111'
+    assert doctors[0]['email'] == 'isha.rao@example.com'
     owned.assert_called_with('conversations',UUID(RECORD_A),USER_A,'user-a-token')
     remove = Mock(return_value=None)
     monkeypatch.setattr(services,'supabase_request',remove)

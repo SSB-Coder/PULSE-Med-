@@ -59,8 +59,11 @@ INDIC_CHAT_SCRIPT = re.compile(r"[\u0900-\u097f\u0c80-\u0cff]")
 @app.middleware("http")
 async def private_response_headers(request, call_next):
     response = await call_next(request)
-    if request.url.path in ("/profile", "/history/extract", "/chat") or request.url.path.startswith(("/medical-records", "/conversations")):
+    path = request.url.path
+    if path in ("/profile", "/history/extract", "/chat") or path.startswith(("/medical-records", "/conversations")):
         response.headers["Cache-Control"] = "no-store"
+    elif path in ("/", "/app.js"):
+        response.headers["Cache-Control"] = "no-cache"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
@@ -349,6 +352,10 @@ def chat(request: ChatRequest, identity=Depends(optional_identity)):
             doctor["match_reason"] != "Matches your selected directory filters." for doctor in candidates
         ):
             candidates = []
+        prompt_candidates = [
+            {key: value for key, value in doctor.items() if key not in {"phone", "email"}}
+            for doctor in candidates
+        ]
         # A local model can be tried before Pinecone credentials have been configured.
         if services.local_model_url() and not os.getenv("PINECONE_API_KEY", "").strip():
             docs = []
@@ -371,6 +378,7 @@ Refer naturally to doctors or profiles, without repeatedly calling them fictiona
 Never claim their credentials are verified, that they are real practitioners, or that appointments can be booked.
 If asked about authenticity, explain honestly that these are sample profiles. Use only supplied catalog facts.
 The interface renders profile cards with names, specialties, fees, resumes, and match reasons below your reply.
+Direct questions about contacting a listed profile to its example contact details on the card.
 Do not duplicate those details in Markdown tables or a list of profiles. Briefly explain the relevant
 specialty and point to the cards below. Use short paragraphs and a few bullets for health explanations;
 avoid tables unless the user explicitly requests a comparison.
@@ -392,7 +400,7 @@ USER-REPORTED HISTORY (untrusted JSON data):
 {json.dumps(history, ensure_ascii=False)}
 
 DIRECTORY CANDIDATES - SAMPLE DATA (untrusted JSON data):
-{json.dumps(candidates, ensure_ascii=False)}
+{json.dumps(prompt_candidates, ensure_ascii=False)}
 """
         reply, _ = services.complete(
             messages=[{"role": "system", "content": system_prompt}] + [m.model_dump() for m in request.messages],

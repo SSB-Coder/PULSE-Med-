@@ -59,6 +59,23 @@ test('assistant markdown goes through sanitization; user text uses textContent',
     assert.equal(get('chat-box').children[1].innerHTML, '');
 });
 
+test('doctor cards label sample contacts and support older profiles', () => {
+    const { context, run } = setup();
+    context.profile = {
+        name: 'Dr. Isha Rao', specialty: 'Neurology', city: 'Pune', qualifications: 'MBBS',
+        experience_years: 12, fee_inr: 1200, languages: ['English'], resume: 'Sample profile.',
+        phone: '+91 1111111111', email: 'isha.rao@example.com'
+    };
+    const card = run('doctorCard(profile)');
+    assert.ok(card.children.some((node) => node.textContent === 'Example phone: +91 1111111111'));
+    assert.ok(card.children.some((node) => node.textContent === 'Example email: isha.rao@example.com'));
+
+    delete context.profile.phone;
+    delete context.profile.email;
+    const olderCard = run('doctorCard(profile)');
+    assert.equal(olderCard.children.length, card.children.length - 2);
+});
+
 test('switching accounts clears medical form, history opt-in, and prior chat', () => {
     const { get, run } = setup();
     run("session = { user: {id: 'old-account'} }; chatHistory = [{role:'user', content:'private history'}]");
