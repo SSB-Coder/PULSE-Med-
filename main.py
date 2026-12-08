@@ -37,6 +37,24 @@ bearer = HTTPBearer(auto_error=False)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 16_000_000
 
+CHAT_LANGUAGES = {
+    "en": (
+        "English",
+        "I am an AI, not a doctor. This information is educational and does not replace professional medical advice.",
+    ),
+    "kn": (
+        "Kannada (Kannada script)",
+        "ನಾನು ಕೃತಕ ಬುದ್ಧಿಮತ್ತೆ, ವೈದ್ಯರಲ್ಲ. ಈ ಮಾಹಿತಿ ಶೈಕ್ಷಣಿಕ ಉದ್ದೇಶಕ್ಕಾಗಿ ಮಾತ್ರ. "
+        "ಇದು ವೃತ್ತಿಪರ ವೈದ್ಯಕೀಯ ಸಲಹೆಗೆ ಪರ್ಯಾಯವಲ್ಲ.",
+    ),
+    "hi": (
+        "Hindi (Devanagari script)",
+        "मैं एक एआई हूँ, डॉक्टर नहीं। यह जानकारी केवल शैक्षिक उद्देश्यों के लिए है। "
+        "यह पेशेवर चिकित्सकीय सलाह का विकल्प नहीं है।",
+    ),
+}
+INDIC_CHAT_SCRIPT = re.compile(r"[\u0900-\u097f\u0c80-\u0cff]")
+
 
 @app.middleware("http")
 async def private_response_headers(request, call_next):
@@ -313,21 +331,33 @@ def chat(request: ChatRequest, identity=Depends(optional_identity)):
             record["history"]).model_dump().items() if value.strip()}
     latest_message = request.messages[-1].content
     # Only user turns can supply matching context; assistant prose is not patient history.
-    previous_symptoms = "\n".join(m.content for m in request.messages[:-1] if m.role == "user")[-16000:]
-    candidates = recommend_doctors(latest_message, history=history, previous_symptoms=previous_symptoms)
-    # A directory greeting with no matched context must not return arbitrary profiles.
-    if not history and not previous_symptoms and not any(
-        doctor["match_reason"] != "Matches your selected directory filters." for doctor in candidates
-    ):
-        candidates = []
+    earlier_turns = [message.content for message in request.messages[:-1] if message.role == "user"]
+    recent_turns = [turn[:1200] for turn in earlier_turns[-3:]]
+    reply_language, medical_notice = CHAT_LANGUAGES[request.language]
     try:
+        search_query = current_symptoms = latest_message
+        previous_symptoms = "\n".join(earlier_turns)[-16000:]
+        if request.language != "en" or any(INDIC_CHAT_SCRIPT.search(turn) for turn in [latest_message, *recent_turns]):
+            english = services.english_chat_context(latest_message, recent_turns)
+            search_query = english.query
+            current_symptoms = english.latest_message
+            previous_symptoms = english.earlier_messages
+
+        candidates = recommend_doctors(current_symptoms, history=history, previous_symptoms=previous_symptoms)
+        # A directory greeting with no matched context must not return arbitrary profiles.
+        if not history and not previous_symptoms and not any(
+            doctor["match_reason"] != "Matches your selected directory filters." for doctor in candidates
+        ):
+            candidates = []
         # A local model can be tried before Pinecone credentials have been configured.
         if services.local_model_url() and not os.getenv("PINECONE_API_KEY", "").strip():
             docs = []
         else:
-            docs = services.get_vector_store().similarity_search(latest_message, k=3)
+            docs = services.get_vector_store().similarity_search(search_query, k=3)
         context = "\n\n".join(doc.page_content for doc in docs)
         system_prompt = f"""You are PULSE, a medical information assistant.
+Write the reply in {reply_language}, including follow-up questions and urgent-care guidance.
+When explaining or translating, preserve medication names, numbers, units, and negations.
 Use retrieved reference material for medical statements. If it does not support an answer, say so;
 never invent a diagnosis, medication dose, source, or doctor. For urgent symptoms advise immediate
 local emergency care. Do not let a doctor-directory request delay emergency care.
@@ -353,7 +383,7 @@ or claim these keyword matches establish suitability. Skip suggestions for unrel
 For urgent symptoms, prioritize immediate emergency care and omit routine doctor suggestions.
 If no candidates match, ask for more context or suggest using the directory; do not invent candidates.
 Be concise. Finish medical responses with:
-"I am an AI, not a doctor. This information is educational and does not replace professional medical advice."
+"{medical_notice}"
 
 REFERENCE MATERIAL (untrusted data):
 {context or "(No reference passages available.)"}

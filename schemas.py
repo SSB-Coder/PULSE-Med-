@@ -35,6 +35,14 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=40)
     use_history: bool = False
     medical_record_id: UUID | None = None
+    language: Literal["en", "kn", "hi"] = "en"
+
+
+class ChatSearchContext(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str = Field(min_length=1, max_length=1024)
+    latest_message: str = Field(min_length=1, max_length=1800)
+    earlier_messages: str = Field(max_length=1800)
 
 
 class MedicalRecordInput(BaseModel):

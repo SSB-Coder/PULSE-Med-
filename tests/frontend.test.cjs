@@ -84,6 +84,27 @@ test('late chat response cannot reappear after conversation reset', async () => 
     assert.equal(get('chat-box').children.some(n => n.textContent === 'old private response'), false);
 });
 
+test('chat sends the selected reply language and preserves the original question', async () => {
+    const { context, get, calls, run } = setup();
+    context.fetch = async (url, options) => {
+        calls.push({ url, options });
+        return { status: 200, ok: true, json: async () => ({ reply: 'ಕನ್ನಡ ಉತ್ತರ', doctors: [] }) };
+    };
+    get('chat-language').value = 'kn';
+    get('user-input').value = 'ಬಿಎಂಐ ಎಂದರೇನು?';
+
+    await run('sendbtn()');
+
+    assert.equal(calls[0].url, 'https://api.example/chat');
+    const body = JSON.parse(calls[0].options.body);
+    assert.equal(body.language, 'kn');
+    assert.deepEqual(body.messages, [{ role: 'user', content: 'ಬಿಎಂಐ ಎಂದರೇನು?' }]);
+    const reply = get('chat-box').children.find(node => node.textContent === 'ಕನ್ನಡ ಉತ್ತರ');
+    assert.equal(reply.lang, 'kn');
+    assert.equal(get('chat-language').value, 'kn');
+    assert.equal(get('chat-language').disabled, false);
+});
+
 test('photo extraction requires consent and never saves unreviewed text', async () => {
     const { context, get, calls, run } = setup();
     run("session = {access_token:'token', user:{id:'account'}}; selectedPhoto = new Blob(['photo'])");

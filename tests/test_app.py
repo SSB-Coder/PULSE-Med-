@@ -129,6 +129,83 @@ def test_chat_profile_opt_in_and_role_validation(client, monkeypatch):
     assert "secret" not in response.text
 
 
+@pytest.mark.parametrize(("local", "language", "reply_language"), [
+    (True, "kn", "Kannada"),
+    (False, "hi", "Hindi"),
+    (False, "en", "English"),
+])
+def test_multilingual_chat_searches_in_english_and_keeps_original_turns(
+    client, monkeypatch, local, language, reply_language,
+):
+    profile = Mock(return_value={"history": {"allergies": "Penicillin"}})
+    monkeypatch.setattr(services, "owned_row", profile)
+    store = Mock()
+    store.similarity_search.return_value = [SimpleNamespace(page_content="Retrieved migraine reference")]
+    monkeypatch.setattr(services, "get_vector_store", lambda: store)
+    monkeypatch.setenv("PINECONE_API_KEY", "test-key")
+    english = json.dumps({
+        "query": "Does migraine commonly cause nausea?",
+        "latest_message": "Can it cause nausea? I do not have asthma.",
+        "earlier_messages": "What is migraine?",
+    })
+    replies = [english, "ಇದು ಕನ್ನಡ ಉತ್ತರ." if local else "Example final reply"]
+
+    if local:
+        endpoint = "http://127.0.0.1:8081/v1/chat/completions"
+        monkeypatch.setenv("PULSE_LLAMA_URL", endpoint.removesuffix("/v1/chat/completions"))
+        post = Mock(side_effect=[
+            httpx.Response(200, request=httpx.Request("POST", endpoint), json={
+                "choices": [{"message": {"content": reply}, "finish_reason": "stop"}],
+            }) for reply in replies
+        ])
+        monkeypatch.setattr(services.httpx, "post", post)
+        monkeypatch.setattr(services, "get_groq", Mock(side_effect=AssertionError("Must use the local model")))
+    else:
+        groq = Mock()
+        groq.chat.completions.create.side_effect = [fake_completion(reply) for reply in replies]
+        monkeypatch.setattr(services, "get_groq", lambda: groq)
+
+    messages = [
+        {"role": "user", "content": "ಮೈಗ್ರೇನ್ ಎಂದರೇನು?"},
+        {"role": "assistant", "content": "Previous assistant text"},
+        {"role": "user", "content": "क्या इससे मतली होती है?"},
+    ]
+    response = client.post("/chat", headers=HEADERS, json={
+        "messages": messages, "language": language, "use_history": True, "medical_record_id": RECORD_A,
+    })
+    assert response.status_code == 200
+    assert response.json()["reply"] == replies[-1]
+    store.similarity_search.assert_called_once_with("Does migraine commonly cause nausea?", k=3)
+    if local:
+        translation, answer = [call.kwargs["json"] for call in post.call_args_list]
+        assert all(call.args == (endpoint,) for call in post.call_args_list)
+    else:
+        translation, answer = [call.kwargs for call in groq.chat.completions.create.call_args_list]
+    translation_input = json.loads(translation["messages"][1]["content"])
+    assert translation_input == {"latest_message": messages[-1]["content"], "earlier_messages": [messages[0]["content"]]}
+    assert answer["messages"][1:] == messages
+    assert f"Write the reply in {reply_language}" in answer["messages"][0]["content"]
+    assert main.CHAT_LANGUAGES[language][1] in answer["messages"][0]["content"]
+    assert "Retrieved migraine reference" in answer["messages"][0]["content"]
+    assert "Penicillin" in answer["messages"][0]["content"]
+    assert any("mentioned: migraine" in doctor["match_reason"] for doctor in response.json()["doctors"])
+
+
+def test_chat_rejects_unsupported_language_and_malformed_translation(client, monkeypatch):
+    complete = Mock(return_value=("private malformed provider response", "stop"))
+    search = Mock()
+    monkeypatch.setattr(services, "complete", complete)
+    monkeypatch.setattr(services, "get_vector_store", search)
+    payload = {"messages": [{"role": "user", "content": "ನಮಸ್ಕಾರ"}]}
+    assert client.post("/chat", json={**payload, "language": "fr"}).status_code == 422
+    complete.assert_not_called()
+    response = client.post("/chat", json={**payload, "language": "kn"})
+    assert response.status_code == 502
+    assert "private malformed provider response" not in response.text
+    complete.assert_called_once()
+    search.assert_not_called()
+
+
 def test_doctor_filters_and_fictional_catalog(client):
     response = client.get("/doctors", params={"query": "migraine", "city": "Pune", "max_fee": 1300})
     assert response.status_code == 200
@@ -225,6 +302,9 @@ def test_photo_validation_uses_bytes_not_filename(client, monkeypatch):
 
 
 def test_frontend_assets_and_cors(client):
+    index = client.get("/")
+    assert 'id="chat-language"' in index.text
+    assert 'src="app.js?v=chat-language"' in index.text
     for path in ("/", "/app.js", "/config.js", "/style.css", "/static/app.js"):
         assert client.get(path).status_code == 200
     response = client.options("/profile", headers={"Origin": "https://pulse-med.vercel.app", "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "authorization,content-type"})

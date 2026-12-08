@@ -61,6 +61,11 @@ not switch embedding models or re-ingest data. Short structured profiles are sup
 to chat when enabled, and fictional doctors use keyword matching plus explicit filters.
 Personal history is not inserted into the reference index.
 
+Choose **English**, **ಕನ್ನಡ**, or **हिन्दी** under **Reply language** in the chat. Local and hosted
+chat use their configured model to prepare English search text for Kannada and Hindi questions,
+then answer in the selected language using the retrieved passages and the original conversation.
+Deploy the updated API before the static frontend so it accepts the language field.
+
 ## Setup and development
 
 See [SETUP.md](SETUP.md) for complete Supabase email/password setup, configuration, optional vision,

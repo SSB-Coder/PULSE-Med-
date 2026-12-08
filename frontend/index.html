@@ -6,7 +6,7 @@
     <title>PULSE: Medical Assistant</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=chat-language">
     <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
@@ -86,7 +86,17 @@
             </template>
 
             <div class="input-area">
-                <p id="chat-context" class="chat-context">Guest mode · Doctor matches use what you share in this conversation.</p>
+                <div class="chat-composer-options">
+                    <p id="chat-context" class="chat-context">Guest mode · Doctor matches use what you share in this conversation.</p>
+                    <label class="chat-language" for="chat-language">
+                        <span>Reply language</span>
+                        <select id="chat-language">
+                            <option value="en" lang="en">English</option>
+                            <option value="kn" lang="kn">ಕನ್ನಡ</option>
+                            <option value="hi" lang="hi">हिन्दी</option>
+                        </select>
+                    </label>
+                </div>
                 <div class="input-wrapper">
                     <input type="text" id="user-input" placeholder="Describe your symptoms or ask a health question…" autocomplete="off" />
                     <button class="send-btn" onclick="sendbtn()" title="Send">
@@ -230,6 +240,6 @@
         <div id="doctor-results" class="doctor-results"></div>
     </dialog>
     <script src="config.js"></script>
-    <script src="app.js"></script>
+    <script src="app.js?v=chat-language"></script>
 </body>
 </html>

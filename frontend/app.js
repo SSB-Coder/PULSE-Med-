@@ -877,6 +877,7 @@ async function sendbtn() {
     const userMessage = $('user-input').value.trim();
     if (!userMessage) return;
     if (userMessage.length > 8000) { $('user-input').setCustomValidity('Keep your message under 8,000 characters.'); $('user-input').reportValidity(); return; }
+    const replyLanguage = $('chat-language').value || 'en';
     $('welcome-screen')?.remove();
     appendMessage('user', userMessage, $('chat-box'));
     chatHistory.push({ role: 'user', content: userMessage });
@@ -892,11 +893,16 @@ async function sendbtn() {
         if (epoch !== chatEpoch) return;
         const data = await api('/chat', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ messages: chatHistory.slice(-39).map(({role, content}) => ({role, content: content.slice(0, 8000)})), use_history: Boolean(session && selectedRecordId && $('use-history').checked), medical_record_id: selectedRecordId })
+            body: JSON.stringify({
+                messages: chatHistory.slice(-39).map(({role, content}) => ({role, content: content.slice(0, 8000)})),
+                use_history: Boolean(session && selectedRecordId && $('use-history').checked),
+                medical_record_id: selectedRecordId,
+                language: replyLanguage
+            })
         });
         if (epoch !== chatEpoch) return;
         typing.remove();
-        appendMessage('assistant', data.reply, $('chat-box'));
+        appendMessage('assistant', data.reply, $('chat-box'), replyLanguage);
         chatHistory.push({ role: 'assistant', content: data.reply,
             doctor_matches: (data.doctors || []).map((doctor) => ({id: doctor.id, reason: doctor.match_reason || ''})),
             used_history: Boolean(data.used_history), doctors: data.doctors || [] });
@@ -913,8 +919,9 @@ async function sendbtn() {
     }
 }
 
-function appendMessage(role, content, chatBox) {
+function appendMessage(role, content, chatBox, language) {
     const div = document.createElement('div'); div.className = `message ${role}`;
+    if (language) div.lang = language;
     if (role === 'assistant' && window.marked && window.DOMPurify) {
         div.innerHTML = DOMPurify.sanitize(marked.parse(content));
         // Preserve readable columns on narrow screens without overflowing the chat.
@@ -938,6 +945,7 @@ function showTyping(chatBox) {
 }
 function setSendState(loading) {
     document.querySelector('.send-btn').disabled = loading;
+    $('chat-language').disabled = loading;
     $('chat-record-select').disabled = loading;
     $('use-history').disabled = loading;
     renderRecordChoices();
@@ -997,7 +1005,12 @@ document.addEventListener('DOMContentLoaded', () => {
     $('save-chat-copy').addEventListener('click', () => void saveConversationCopy());
     $('confirm-delete-chat').addEventListener('click', deleteConversation);
     $('user-input').addEventListener('input', () => $('user-input').setCustomValidity(''));
-    $('user-input').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendbtn(); } });
+    $('user-input').addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            void sendbtn();
+        }
+    });
     void initializeAuth().catch(() => {
         $('account-status').textContent = 'Could not initialize sign-in. General chat remains available.';
         $('auth-status').textContent = 'Could not connect to sign-in. Try reloading, or continue as a guest.';
